@@ -18,7 +18,7 @@ import pygame
 from stable_baselines3 import PPO
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from fastbreakEnv import FastbreakEnv, N_PLAYERS
+from fastbreakEnv import FastbreakEnv, N_PLAYERS, N_TEAMMATES, REWARD_TWO, REWARD_THREE
 
 from visualize import (
     court_to_px, meters_to_px, draw_court,
@@ -36,6 +36,35 @@ C_HANDLER = (59, 130, 246)     # azul -- quien tiene la pelota ahora
 C_TEAMMATE = (203, 213, 225)   # gris claro -- compañeros sin la pelota
 C_PASS_LINE = (250, 204, 21)   # amarillo -- línea de pase (flash)
 
+ACTION_NAMES = {0: "mover arriba", 1: "mover abajo", 2: "mover adelante", 3: "mover atrás", 4: "TIRAR"}
+for _rank in range(N_TEAMMATES):
+    ACTION_NAMES[5 + _rank] = f"PASAR (rank {_rank})"
+
+def _decision_context(env):
+    """Prob. de tiro, zona y EV del handler y del mejor compañero disponible."""
+    handler_idx = env.handler_idx
+    prob_handler = env._shot_probability(handler_idx)
+    zone_handler = "3pts" if env._is_three_point(handler_idx) else "2pts"
+    reward_handler = REWARD_THREE if env._is_three_point(handler_idx) else REWARD_TWO
+    ev_handler = prob_handler * reward_handler
+
+    teammates = [(i, env._shot_probability(i)) for i in env._teammate_order()]
+    best_idx, best_prob = max(teammates, key=lambda t: t[1])
+    zone_best = "3pts" if env._is_three_point(best_idx) else "2pts"
+    reward_best = REWARD_THREE if env._is_three_point(best_idx) else REWARD_TWO
+    ev_best = best_prob * reward_best
+
+    return handler_idx, prob_handler, zone_handler, ev_handler, best_idx, best_prob, zone_best, ev_best
+
+def print_action_distribution(model, obs):
+    """Muestra qué tan convencida está la red de cada acción en este estado."""
+    obs_tensor, _ = model.policy.obs_to_tensor(obs)
+    dist = model.policy.get_distribution(obs_tensor)
+    probs = dist.distribution.probs.detach().cpu().numpy()[0]
+    nombres = ["arriba", "abajo", "adelante", "atrás", "TIRAR",
+               "pasar r0", "pasar r1", "pasar r2", "pasar r3"]
+    for nombre, p in zip(nombres, probs):
+        print(f"    {nombre:<12} {p:.3f}")
 
 def draw_players(surface, positions, handler_idx, pass_line=None):
     if pass_line is not None:
@@ -102,7 +131,7 @@ def draw_legend(surface, font_sm):
     surface.blit(surf, (330, y0 + 13))
 
 
-def run_visualization_fastbreak(model_path="results/models/best_model", n_episodes=5, fps=FPS):
+def run_visualization_fastbreak(model_path="results/models/best_model", n_episodes=5, fps=FPS, log_decisions=True):
     env = FastbreakEnv(render_mode="human")
     model = PPO.load(model_path, env=env, device="cpu")
 
@@ -123,6 +152,9 @@ def run_visualization_fastbreak(model_path="results/models/best_model", n_episod
         pass_line = None
         paused = False
 
+        if log_decisions:
+            print(f"\n{'='*70}\nEPISODIO {ep + 1}\n{'='*70}")
+
         while not done:
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
@@ -137,6 +169,10 @@ def run_visualization_fastbreak(model_path="results/models/best_model", n_episod
                 continue
 
             prev_handler_pos = tuple(env.positions[env.handler_idx])
+
+            if log_decisions:
+                h_idx, prob_h, zone_h, ev_h, best_idx, prob_best, zone_best, ev_best = _decision_context(env)
+                print_action_distribution(model, obs)
 
             action, _ = model.predict(obs, deterministic=True)
             obs, reward, terminated, truncated, info = env.step(int(action))
@@ -156,6 +192,24 @@ def run_visualization_fastbreak(model_path="results/models/best_model", n_episod
                     anotados += 1
                 hx, hy = court_to_px(*env.positions[info["shooter_idx"]])
                 shot_flash = (hx, hy, made, 6)
+
+            if log_decisions:
+                diff_prob = prob_h - prob_best
+                diff_ev = ev_h - ev_best
+                signo = "MÁS prob" if diff_prob >= 0 else "MENOS prob"
+                signo_ev = "MEJOR EV" if diff_ev >= 0 else "PEOR EV"
+                linea = (
+                    f"  paso {env.steps_taken:>3} | handler={h_idx} [{zone_h}] prob={prob_h:.2f} EV={ev_h:.2f} "
+                    f"| mejor_compañero={best_idx} [{zone_best}] prob={prob_best:.2f} EV={ev_best:.2f} "
+                    f"({signo}, Δprob={diff_prob:+.2f} | {signo_ev}, ΔEV={diff_ev:+.2f}) "
+                    f"-> acción: {ACTION_NAMES[int(action)]:<18} reward={reward:+.2f}"
+                )
+                if info["shot_taken"]:
+                    linea += f"  [TIRO {'ANOTÓ ✓' if terminated else 'falló ✗'}]"
+                if info["pass_taken"]:
+                    resultado = "TURNOVER ✗" if info.get("turnover") else "ok ✓"
+                    linea += f"  [PASE a {info['receiver_idx']} -> {resultado}]"
+                print(linea)
 
             draw_court(screen)
             draw_players(screen, env.positions, env.handler_idx, pass_line)
@@ -177,6 +231,8 @@ def run_visualization_fastbreak(model_path="results/models/best_model", n_episod
             pygame.display.flip()
             clock.tick(fps)
 
+        if log_decisions:
+            print(f"  --- fin episodio: reward_acc={reward_acc:.2f} | pases={pases} | tiros={tiros}/{anotados} anotados ---")
         time.sleep(1.5)
 
     pygame.quit()

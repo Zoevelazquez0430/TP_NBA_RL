@@ -34,6 +34,7 @@ PASS_SIGMOID_MIDPOINT = 14.0   # metros donde la prob. de éxito es ~57%
 PASS_SIGMOID_STEEPNESS = 4.0
 PASS_FLOOR = 0.15              # ni el pase más largo cae a 0% (a veces sale bien)
 TURNOVER_PENALTY = -1.0        # se pierde la pelota: termina el episodio, sin nada
+MISS_COUNT_NORM_CAP = 5.0 #a partir de este número de fallos el feature satura en 1
 
 # Reward shaping por potencial (mismo patrón que CONTEST_SHAPING en
 # basketballEnv.py Exp3): moverse para acercarse a una mejor prob. de
@@ -50,8 +51,8 @@ class FastbreakEnv(gym.Env):
     5 jugadores random en la cancha. La política controla, en cada
     paso, a quien tenga la pelota.
 
-    Observación (16 valores):
-        [mi_x, mi_y, mi_dist_al_aro, pasos_restantes,
+    Observación (17 valores):
+        [mi_x, mi_y, mi_dist_al_aro, pasos_restantes, mis_tiros_fallados, 
          comp1_x, comp1_y, comp1_dist_al_aro,   <- más cercano al aro
          comp2_x, comp2_y, comp2_dist_al_aro,
          comp3_x, comp3_y, comp3_dist_al_aro,
@@ -79,9 +80,9 @@ class FastbreakEnv(gym.Env):
         self.render_mode = render_mode
         self.action_space = spaces.Discrete(4 + 1 + N_TEAMMATES)
 
-        low = np.array([0.0, 0.0, 0.0, 0.0] + [0.0, 0.0, 0.0] * N_TEAMMATES, dtype=np.float32)
+        low = np.array([0.0, 0.0, 0.0, 0.0, 0.0] + [0.0, 0.0, 0.0] * N_TEAMMATES, dtype=np.float32)
         high = np.array(
-            [COURT_LENGTH, COURT_WIDTH, 32.0, 1.0] + [COURT_LENGTH, COURT_WIDTH, 32.0] * N_TEAMMATES,
+            [COURT_LENGTH, COURT_WIDTH, 32.0, 1.0, 1.0] + [COURT_LENGTH, COURT_WIDTH, 32.0] * N_TEAMMATES,
             dtype=np.float32,
         )
         self.observation_space = spaces.Box(low=low, high=high, dtype=np.float32)
@@ -89,6 +90,7 @@ class FastbreakEnv(gym.Env):
         self.positions = None    # (N_PLAYERS, 2) -- posición actual de cada jugador
         self.handler_idx = None  # quién tiene la pelota ahora
         self.steps_taken = None
+        self.shots_missed = None #(N_PLAYERS, ) --> tiros fallados por cada jugador en este episodio
 
     # ---------- helpers ----------
 
@@ -123,8 +125,9 @@ class FastbreakEnv(gym.Env):
         hx, hy = self.positions[self.handler_idx]
         dist_h = self._dist_to_hoop(self.handler_idx)
         steps_remaining = (MAX_STEPS - self.steps_taken) / MAX_STEPS
+        misses_norm = min(self.shots_missed[self.handler_idx]/ MISS_COUNT_NORM_CAP, 1.0)
 
-        obs = [hx, hy, dist_h, steps_remaining]
+        obs = [hx, hy, dist_h, steps_remaining, misses_norm]
         for i in self._teammate_order():
             x, y = self.positions[i]
             obs += [x, y, self._dist_to_hoop(i)]
@@ -147,6 +150,7 @@ class FastbreakEnv(gym.Env):
         self.positions = np.array(positions, dtype=np.float32)
 
         self.handler_idx = int(self.np_random.integers(0, N_PLAYERS))
+        self.shots_missed = np.zeros(N_PLAYERS, dtype=np.int32)
         self.steps_taken = 0
 
         return self._get_obs(), {}
@@ -197,6 +201,7 @@ class FastbreakEnv(gym.Env):
                 terminated = True
             else:
                 reward = MISS_PENALTY
+                self.shots_missed[self.handler_idx] += 1
 
         else:  # 5..8: pase al compañero ranqueado (action-5)-ésimo más cercano al aro
             rank = action - 5
@@ -207,6 +212,7 @@ class FastbreakEnv(gym.Env):
             info["passer_idx"] = self.handler_idx
             info["receiver_idx"] = receiver_idx
 
+            prob_antes = self._shot_probability(self.handler_idx)
             prob_exito = self._pass_success_probability(self.handler_idx, receiver_idx)
             info["pass_distance"] = float(np.sqrt(
                 (self.positions[receiver_idx][0] - self.positions[self.handler_idx][0]) ** 2
@@ -217,7 +223,8 @@ class FastbreakEnv(gym.Env):
             if self.np_random.random() < prob_exito:
                 info["turnover"] = False
                 self.handler_idx = receiver_idx
-                reward = PASS_PENALTY
+                prob_despues = self._shot_probability(self.handler_idx)
+                reward = PASS_PENALTY + SHOT_SHAPING_COEF * (SHOT_SHAPING_GAMMA * prob_despues - prob_antes)
             else:
                 info["turnover"] = True
                 reward = TURNOVER_PENALTY
