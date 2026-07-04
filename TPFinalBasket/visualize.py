@@ -17,24 +17,24 @@ WIN_W = COURT_PX_W + PANEL_W
 WIN_H = COURT_PX_H + LEGEND_H
 FPS = 3
 
-C_COURT       = (200, 145, 75)   # madera cancha
-C_LINES       = (255, 255, 255)   # líneas blancas
-C_PANEL_BG    = (15, 23, 42)   # panel oscuro
-C_LEGEND_BG   = (10, 15, 28)
-C_TEXT_MAIN   = (241, 245, 249)
-C_TEXT_MUTED  = (148, 163, 184)
-C_PLAYER      = (59, 130, 246)   # azul jugador
-C_PLAYER_OUT  = (255, 255, 255)
-C_HOOP        = (239, 68, 68)   # rojo aro
-C_TRAJ        = (147, 197, 253)   # azul claro trayectoria
-C_ZONE3       = (29, 78, 216)   # badge zona 3
-C_ZONE2       = (21, 128, 61)   # badge zona 2
-C_REWARD_POS  = (74, 222, 128)   # verde reward positivo
-C_REWARD_NEG  = (248, 113, 113)   # rojo reward negativo
-C_BAR_BG      = (51, 65, 85)
-C_BAR_FILL    = (59, 130, 246)
-C_SHOT_MISS   = (251, 191, 36)   # amarillo tiro fallido
-C_SHOT_MAKE   = (74, 222, 128)   # verde tiro entrado
+C_COURT = (200, 145, 75)   # madera cancha
+C_LINES = (255, 255, 255)   # líneas blancas
+C_PANEL_BG = (15, 23, 42)   # panel oscuro
+C_LEGEND_BG = (10, 15, 28)
+C_TEXT_MAIN = (241, 245, 249)
+C_TEXT_MUTED = (148, 163, 184)
+C_PLAYER = (59, 130, 246)   # azul jugador
+C_PLAYER_OUT = (255, 255, 255)
+C_HOOP = (239, 68, 68)   # rojo aro
+C_TRAJ = (147, 197, 253)   # azul claro trayectoria
+C_ZONE3 = (29, 78, 216)   # badge zona 3
+C_ZONE2 = (21, 128, 61)   # badge zona 2
+C_REWARD_POS = (74, 222, 128)   # verde reward positivo
+C_REWARD_NEG = (248, 113, 113)   # rojo reward negativo
+C_BAR_BG = (51, 65, 85)
+C_BAR_FILL = (59, 130, 246)
+C_SHOT_MISS = (251, 191, 36)   # amarillo tiro fallido
+C_SHOT_MAKE = (74, 222, 128)   # verde tiro entrado
 
 
 def court_to_px(x, y):
